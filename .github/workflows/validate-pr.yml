@@ -1,0 +1,61 @@
+name: Validate PR against target org
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'force-app/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code (full history for the delta)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Salesforce CLI and delta plugin
+        run: |
+          npm install --global @salesforce/cli
+          echo y | sf plugins install sfdx-git-delta
+          sf --version
+
+      - name: Log in to target org
+        env:
+          SFDX_AUTH_URL_TARGET: ${{ secrets.SFDX_AUTH_URL_TARGET }}
+        run: |
+          echo "$SFDX_AUTH_URL_TARGET" > "$RUNNER_TEMP/authurl.txt"
+          sf org login sfdx-url --sfdx-url-file "$RUNNER_TEMP/authurl.txt" --alias target-org
+          rm -f "$RUNNER_TEMP/authurl.txt"
+
+      - name: Build the list of changed components
+        run: |
+          mkdir -p changed-sources
+          sf sgd source delta --to "HEAD" --from "origin/${{ github.base_ref }}" --output-dir changed-sources --generate-delta --source-dir force-app
+          echo "Changed files:"
+          find changed-sources/force-app -type f 2>/dev/null || echo "none"
+
+      - name: Validate (check-only deploy) with the repo's test classes
+        run: |
+          if [ ! -d changed-sources/force-app ] || [ -z "$(find changed-sources/force-app -type f)" ]; then
+            echo "No deployable Salesforce changes in this PR."
+            exit 0
+          fi
+          TESTS=$(grep -rliE '@isTest' force-app --include=*.cls | xargs -n1 basename | sed 's/\.cls$//' | sort -u)
+          ARGS=""
+          for t in $TESTS; do ARGS="$ARGS --tests $t"; done
+          echo "Running tests:$ARGS"
+          sf project deploy start --source-dir changed-sources/force-app --dry-run --test-level RunSpecifiedTests $ARGS --target-org target-org --wait 30

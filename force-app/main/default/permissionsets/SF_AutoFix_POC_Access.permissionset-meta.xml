@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Read access to the fields added for the SF AutoFix POC.</description>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Account.Revenue_Per_Employee__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>SF AutoFix POC Access</label>
+</PermissionSet>

@@ -1,0 +1,77 @@
+name: Deploy to target org on merge
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'force-app/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip the very first push (the target org is seeded manually)
+        id: first
+        run: |
+          if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Initial push: nothing to deploy."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out code (full history for the delta)
+        if: steps.first.outputs.skip == 'false'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        if: steps.first.outputs.skip == 'false'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Salesforce CLI and delta plugin
+        if: steps.first.outputs.skip == 'false'
+        run: |
+          npm install --global @salesforce/cli
+          echo y | sf plugins install sfdx-git-delta
+          sf --version
+
+      - name: Log in to target org
+        if: steps.first.outputs.skip == 'false'
+        env:
+          SFDX_AUTH_URL_TARGET: ${{ secrets.SFDX_AUTH_URL_TARGET }}
+        run: |
+          echo "$SFDX_AUTH_URL_TARGET" > "$RUNNER_TEMP/authurl.txt"
+          sf org login sfdx-url --sfdx-url-file "$RUNNER_TEMP/authurl.txt" --alias target-org
+          rm -f "$RUNNER_TEMP/authurl.txt"
+
+      - name: Build the list of changed components
+        if: steps.first.outputs.skip == 'false'
+        run: |
+          mkdir -p changed-sources
+          sf sgd source delta --to "${{ github.sha }}" --from "${{ github.event.before }}" --output-dir changed-sources --generate-delta --source-dir force-app
+          echo "Changed files:"
+          find changed-sources/force-app -type f 2>/dev/null || echo "none"
+
+      - name: Deploy to target org with the repo's test classes
+        if: steps.first.outputs.skip == 'false'
+        run: |
+          if [ ! -d changed-sources/force-app ] || [ -z "$(find changed-sources/force-app -type f)" ]; then
+            echo "No deployable Salesforce changes."
+            exit 0
+          fi
+          TESTS=$(grep -rliE '@isTest' force-app --include=*.cls | xargs -n1 basename | sed 's/\.cls$//' | sort -u)
+          ARGS=""
+          for t in $TESTS; do ARGS="$ARGS --tests $t"; done
+          echo "Running tests:$ARGS"
+          sf project deploy start --source-dir changed-sources/force-app --test-level RunSpecifiedTests $ARGS --target-org target-org --wait 30

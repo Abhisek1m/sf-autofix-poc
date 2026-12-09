@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types>
+        <members>OpportunityTriggerHandler</members>
+        <members>OpportunityTriggerHandlerTest</members>
+        <members>TaskTriggerHandler</members>
+        <members>TaskTriggerHandlerTest</members>
+        <name>ApexClass</name>
+    </types>
+    <types>
+        <members>OpportunityTrigger</members>
+        <members>TaskTrigger</members>
+        <name>ApexTrigger</name>
+    </types>
+    <types>
+        <members>Opportunity.Require_Amount_On_Close</members>
+        <name>ValidationRule</name>
+    </types>
+    <types>
+        <members>Account.Revenue_Per_Employee__c</members>
+        <name>CustomField</name>
+    </types>
+    <types>
+        <members>SF_AutoFix_POC_Access</members>
+        <name>PermissionSet</name>
+    </types>
+    <version>68.0</version>
+</Package>
